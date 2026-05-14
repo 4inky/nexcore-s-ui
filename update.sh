@@ -1,19 +1,19 @@
 #!/bin/bash
 # nexcore-s-ui · update
 #
-# 用法:
+# Usage:
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/update.sh)
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/update.sh) v1.0.0
 #
-# 与 install.sh 的区别:
-#   - 不重装系统依赖
-#   - ${INSTALL_DIR}/db/ 永远不动(数据库完整保留)
-#   - .service 文件 release 中变化时刷 + 备份旧版到 .bak.<timestamp>
-#   - 只:下载 tarball → stop → 替换 sui + ${CMD_NAME}.sh + bin/ → 刷 unit(如有改) → migrate → start
+# Differences from install.sh:
+#   - Does not reinstall system dependencies
+#   - ${INSTALL_DIR}/db/ is never touched (database completely preserved)
+#   - .service file is refreshed if changed in release + backup old version to .bak.<timestamp>
+#   - Only: download tarball → stop → replace sui + ${CMD_NAME}.sh + bin/ → refresh unit (if changed) → migrate → start
 #
-# 与上游 alireza0/s-ui 完全独立,可在同一台机器共存(详见 install.sh 头部注释)。
+# Completely independent from upstream alireza0/s-ui, can coexist on same machine (see install.sh header comments).
 #
-# 可覆盖的环境变量:
+# Overridable environment variables:
 #   GH_OWNER  GH_REPO  INSTALL_DIR  PKG_PREFIX  CMD_NAME  SERVICE_NAME
 
 set -eo pipefail
@@ -34,17 +34,17 @@ SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 # ---------- preflight ----------
 
 [[ $EUID -ne 0 ]] && {
-    echo -e "${red}必须以 root 身份运行此脚本${plain}" >&2
+    echo -e "${red}Must run this script as root${plain}" >&2
     exit 1
 }
 
 if [[ ! -f "${SERVICE_FILE}" ]] || [[ ! -x "${INSTALL_DIR}/sui" ]]; then
-    echo -e "${red}${CMD_NAME} 未安装或安装不完整。请先运行 install.sh${plain}" >&2
+    echo -e "${red}${CMD_NAME} is not installed or installation is incomplete. Please run install.sh first${plain}" >&2
     exit 1
 fi
 
 if ! command -v systemctl >/dev/null 2>&1; then
-    echo -e "${red}本机没有 systemd${plain}" >&2
+    echo -e "${red}This system does not have systemd${plain}" >&2
     exit 1
 fi
 
@@ -56,28 +56,29 @@ case $(uname -m) in
     armv6*|armv6)                ARCH=armv6 ;;
     armv5*|armv5)                ARCH=armv5 ;;
     s390x)                       ARCH=s390x ;;
-    *) echo -e "${red}未支持的 CPU 架构:$(uname -m)${plain}" >&2; exit 1 ;;
+    *) echo -e "${red}Unsupported CPU architecture: $(uname -m)${plain}" >&2; exit 1 ;;
 esac
 
 # ---------- resolve target version ----------
 
 TARGET="${1:-}"
 if [[ -z "${TARGET}" ]]; then
-    echo -e "${green}查询最新版本…${plain}"
-    # /releases?per_page=1 取最新条目(包含 prerelease);/releases/latest 会跳过
-    # prerelease,不适合本仓库默认发布策略。
-    # 先把 API 响应读完整再 grep — 避免 grep -m1 早退导致 curl 收 SIGPIPE,
-    # 在 set -o pipefail 下整管道非 0 + curl 23 报 "Failure writing".
+    echo -e "${green}Querying latest version…${plain}"
+    # /releases?per_page=1 gets latest entry (includes prerelease); /releases/latest skips
+    # prerelease, which is unsuitable for this repo's default release policy.
+    # Read complete API response first then grep — avoid grep -m1 early exit causing curl
+    # to receive SIGPIPE, which under set -o pipefail causes entire pipeline to fail
+    # with curl 23 "Failure writing".
     RAW=$(curl -fsSL "https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases?per_page=1" 2>/dev/null || true)
     TARGET=$(printf '%s\n' "$RAW" | grep -m1 -E '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
     if [[ -z "${TARGET}" ]]; then
-        echo -e "${red}无法获取最新版本(GitHub API 限流?或仓库尚无 release)${plain}" >&2
+        echo -e "${red}Cannot get latest version (GitHub API rate limited? or repository has no release yet)${plain}" >&2
         exit 1
     fi
 fi
 
-# get-current-version helper —— 同样避免 head -n1 触发 SIGPIPE 把 sui 杀掉,
-# 让 pipefail 把整管道判失败,导致 || echo unknown 触发把 "unknown" 追加进变量。
+# get-current-version helper — similarly avoid head -n1 triggering SIGPIPE killing sui.
+# Let pipefail fail entire pipeline, causing || echo unknown to append "unknown" to variable.
 get_sui_version() {
     local out
     out=$("${INSTALL_DIR}/sui" -v 2>/dev/null || true)
@@ -85,10 +86,10 @@ get_sui_version() {
 }
 CURRENT=$(get_sui_version)
 [[ -z "${CURRENT}" ]] && CURRENT="unknown"
-echo -e "${green}当前:${plain} ${CURRENT}  ${green}目标:${plain} ${TARGET}  ${green}架构:${plain} ${ARCH}"
+echo -e "${green}Current:${plain} ${CURRENT}  ${green}Target:${plain} ${TARGET}  ${green}Architecture:${plain} ${ARCH}"
 
 if [[ "${TARGET}" == "${CURRENT}" || "${TARGET}" == "v${CURRENT}" ]]; then
-    echo -e "${yellow}已经是 ${CURRENT},无需更新(强制重装走:${CMD_NAME} update force / install.sh --force)${plain}"
+    echo -e "${yellow}Already at ${CURRENT}, no update needed (for forced reinstall use: ${CMD_NAME} update force / install.sh --force)${plain}"
     exit 0
 fi
 
@@ -100,22 +101,22 @@ SUM_URL="https://github.com/${GH_OWNER}/${GH_REPO}/releases/download/${TARGET}/c
 TMP=$(mktemp -d -t nexcore-s-ui-update.XXXXXX)
 trap 'rm -rf "${TMP}"' EXIT
 
-echo -e "${green}下载:${plain} ${URL}"
+echo -e "${green}Downloading:${plain} ${URL}"
 if ! curl -fSL --connect-timeout 10 -o "${TMP}/pkg.tar.gz" "${URL}"; then
-    echo -e "${red}下载失败,请检查 release ${TARGET} 是否存在${plain}" >&2
+    echo -e "${red}Download failed, please check if release ${TARGET} exists${plain}" >&2
     exit 1
 fi
 
-# checksums.txt 是可选 — 上游 alireza0/s-ui 不带,本仓库 release 应带。
+# checksums.txt is optional — upstream alireza0/s-ui doesn't include, this repo's release should.
 if curl -fsSL --connect-timeout 10 -o "${TMP}/checksums.txt" "${SUM_URL}" 2>/dev/null && command -v sha256sum >/dev/null 2>&1; then
-    echo -e "${green}校验 SHA256…${plain}"
+    echo -e "${green}Verifying SHA256…${plain}"
     EXPECTED=$(awk -v want="${PKG_NAME}" '$2 == want || $2 == "*"want {print $1; exit}' "${TMP}/checksums.txt")
     if [[ -z "${EXPECTED}" ]]; then
-        echo -e "${yellow}!${plain} checksums.txt 中没有 ${PKG_NAME} 条目,跳过校验" >&2
+        echo -e "${yellow}!${plain} No entry for ${PKG_NAME} in checksums.txt, skipping verification" >&2
     else
         ACTUAL=$(sha256sum "${TMP}/pkg.tar.gz" | awk '{print $1}')
         if [[ "${EXPECTED}" != "${ACTUAL}" ]]; then
-            echo -e "${red}SHA256 不匹配!${plain}" >&2
+            echo -e "${red}SHA256 mismatch!${plain}" >&2
             echo -e "${red}  expected: ${EXPECTED}${plain}" >&2
             echo -e "${red}  actual:   ${ACTUAL}${plain}" >&2
             exit 1
@@ -123,21 +124,21 @@ if curl -fsSL --connect-timeout 10 -o "${TMP}/checksums.txt" "${SUM_URL}" 2>/dev
         echo -e "${green}  SHA256 OK: ${ACTUAL}${plain}"
     fi
 else
-    echo -e "${yellow}!${plain} release 未提供 checksums.txt,跳过 SHA256 校验" >&2
+    echo -e "${yellow}!${plain} Release did not provide checksums.txt, skipping SHA256 verification" >&2
 fi
 
 # ---------- extract + sanity ----------
 
 tar -xzf "${TMP}/pkg.tar.gz" -C "${TMP}/"
-[[ -d "${TMP}/${PKG_PREFIX}" ]]                      || { echo -e "${red}压缩包结构异常,缺少 ${PKG_PREFIX}/ 目录${plain}" >&2; exit 1; }
-[[ -f "${TMP}/${PKG_PREFIX}/sui" ]]                  || { echo -e "${red}压缩包缺少二进制 sui${plain}" >&2; exit 1; }
+[[ -d "${TMP}/${PKG_PREFIX}" ]]                      || { echo -e "${red}Abnormal archive structure, missing ${PKG_PREFIX}/ directory${plain}" >&2; exit 1; }
+[[ -f "${TMP}/${PKG_PREFIX}/sui" ]]                  || { echo -e "${red}Archive missing binary sui${plain}" >&2; exit 1; }
 
 # ---------- swap files ----------
 
-echo -e "${green}停止服务…${plain}"
+echo -e "${green}Stopping service…${plain}"
 systemctl stop "${SERVICE_NAME}" 2>/dev/null || true
 
-echo -e "${green}替换二进制 + 脚本…${plain}"
+echo -e "${green}Replacing binary + scripts…${plain}"
 install -m 0755 "${TMP}/${PKG_PREFIX}/sui" "${INSTALL_DIR}/sui"
 if [[ -f "${TMP}/${PKG_PREFIX}/${CMD_NAME}.sh" ]]; then
     install -m 0755 "${TMP}/${PKG_PREFIX}/${CMD_NAME}.sh" "${INSTALL_DIR}/${CMD_NAME}.sh"
@@ -151,28 +152,28 @@ if [[ -d "${TMP}/${PKG_PREFIX}/bin" ]]; then
     chmod +x "${INSTALL_DIR}/bin/"* 2>/dev/null || true
 fi
 
-# Refresh systemd unit if release tarball ships a newer one. 我们只动 parent
-# unit;.service.d/*.conf drop-in 永不触碰(那是操作员的定制面)。
+# Refresh systemd unit if release tarball ships a newer one. We only touch parent
+# unit; .service.d/*.conf drop-in is never touched (that is operator's customization).
 NEW_UNIT=""
 for f in "${TMP}/${PKG_PREFIX}"/*.service; do
     [[ -f "$f" ]] && NEW_UNIT="$f" && break
 done
 if [[ -n "${NEW_UNIT}" ]] && ! diff -q "${NEW_UNIT}" "${SERVICE_FILE}" >/dev/null 2>&1; then
-    echo -e "${green}更新 systemd unit (备份旧版本到 ${SERVICE_FILE}.bak)…${plain}"
+    echo -e "${green}Updating systemd unit (backing up old version to ${SERVICE_FILE}.bak)…${plain}"
     cp -a "${SERVICE_FILE}" "${SERVICE_FILE}.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     install -m 0644 "${NEW_UNIT}" "${SERVICE_FILE}"
     systemctl daemon-reload
     systemctl reset-failed "${SERVICE_NAME}" 2>/dev/null || true
 fi
 
-# ---------- migrate (跨版本 schema 演进) ----------
+# ---------- migrate (cross-version schema evolution) ----------
 
-echo -e "${green}数据库迁移…${plain}"
-"${INSTALL_DIR}/sui" migrate || echo -e "${yellow}!${plain} migrate 报错(若无 schema 变化可忽略)" >&2
+echo -e "${green}Database migration…${plain}"
+"${INSTALL_DIR}/sui" migrate || echo -e "${yellow}!${plain} migrate error (can be ignored if no schema changes)" >&2
 
 # ---------- start ----------
 
-echo -e "${green}启动服务…${plain}"
+echo -e "${green}Starting service…${plain}"
 systemctl start "${SERVICE_NAME}"
 
 for i in $(seq 1 30); do
@@ -180,7 +181,7 @@ for i in $(seq 1 30); do
     sleep 1
 done
 if ! systemctl is-active --quiet "${SERVICE_NAME}"; then
-    echo -e "${red}服务未在 30s 内激活,最近日志:${plain}" >&2
+    echo -e "${red}Service not activated within 30s, recent logs:${plain}" >&2
     journalctl -u "${SERVICE_NAME}" -n 60 --no-pager || true
     exit 1
 fi
@@ -189,6 +190,6 @@ NEW=$(get_sui_version)
 [[ -z "${NEW}" ]] && NEW="unknown"
 echo
 echo -e "${green}═════════════════════════════════════════════${plain}"
-echo -e "${green}  升级完成: ${CURRENT} → ${NEW}${plain}"
+echo -e "${green}  Upgrade complete: ${CURRENT} → ${NEW}${plain}"
 echo -e "${green}═════════════════════════════════════════════${plain}"
 systemctl status "${SERVICE_NAME}" --no-pager --lines=0 | head -8 || true

@@ -2,30 +2,30 @@
 # nexcore-s-ui · install (fresh install only — for upgrades use update.sh
 # or `nexcore-s-ui update`).
 #
-# 用法:
+# Usage:
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/install.sh)
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/install.sh) v1.0.0
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/install.sh) --force
 #   bash <(curl -Ls https://raw.githubusercontent.com/DoBestone/nexcore-s-ui/main/install.sh) --help
 #
-# 默认:
-#   - 端口随机生成(10000-60000,且检测端口未被占用)
-#   - 面板路径随机生成(16 字符 url-safe slug)
-#   - 启用 --secure-entry 时 slug 升级为 32 字符
-#   - 用 --fixed 回退到老默认 3095 / /app/
+# Defaults:
+#   - Panel port is randomly generated (10000-60000, with port availability check)
+#   - Panel path is randomly generated (16-character URL-safe slug)
+#   - When --secure-entry is enabled, slug is upgraded to 32 characters
+#   - Use --fixed to revert to old defaults 3095 / /app/
 #
-# 与上游 alireza0/s-ui 完全独立,可在同一台机器共存:
-#   - 安装目录    /usr/local/nexcore-s-ui/      (上游是 /usr/local/s-ui/)
-#   - systemd     nexcore-s-ui.service          (上游是 s-ui.service)
-#   - CLI 命令    /usr/bin/nexcore-s-ui         (上游是 /usr/bin/s-ui)
-#   - 数据库      /usr/local/nexcore-s-ui/db/nexcore-s-ui.db
-#                                               (上游是 /usr/local/s-ui/db/s-ui.db)
+# Completely independent from upstream alireza0/s-ui, can coexist on the same machine:
+#   - Install directory    /usr/local/nexcore-s-ui/      (upstream is /usr/local/s-ui/)
+#   - systemd             nexcore-s-ui.service          (upstream is s-ui.service)
+#   - CLI command         /usr/bin/nexcore-s-ui         (upstream is /usr/bin/s-ui)
+#   - Database            /usr/local/nexcore-s-ui/db/nexcore-s-ui.db
+#                                                       (upstream is /usr/local/s-ui/db/s-ui.db)
 #
-# 可覆盖默认值的环境变量:
+# Environment variables to override defaults:
 #   GH_OWNER  GH_REPO  INSTALL_DIR  PKG_PREFIX  CMD_NAME  SERVICE_NAME
 #   PANEL_PORT  PANEL_PATH  SECURE_ENTRY  SECURE_ENTRY_PATH  USE_FIXED_DEFAULT
 #
-# 首装全自动随机凭据 + 随机端口 + 随机 path,装完立即 echo 出全部信息。
+# First install: fully automatic with random credentials + random port + random path, outputs all info immediately after install.
 
 set -eo pipefail
 
@@ -41,32 +41,32 @@ SERVICE_NAME="${SERVICE_NAME:-${CMD_NAME}}"
 GH_OWNER="${GH_OWNER:-DoBestone}"
 GH_REPO="${GH_REPO:-nexcore-s-ui}"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/${CMD_NAME}}"
-PKG_PREFIX="${PKG_PREFIX:-nexcore-s-ui}"   # tarball 解压顶层目录名,与 release 包结构一致
+PKG_PREFIX="${PKG_PREFIX:-nexcore-s-ui}"   # tarball top-level directory name, consistent with release package structure
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 DB_PATH="${INSTALL_DIR}/db/${CMD_NAME}.db"
 
 FORCE=false
 TARGET_VERSION=""
-# 安装期可定制的面板首装参数。空值 = 走"安全随机"路径(见 apply_initial_settings)。
-# CLI 参数和 ENV 变量等价,CLI 优先(ENV 是 fallback)。
+# Panel first-install parameters customizable during installation. Empty value = follow "secure random" path (see apply_initial_settings).
+# CLI parameters and ENV variables are equivalent, CLI takes precedence (ENV is fallback).
 PANEL_PORT="${PANEL_PORT:-}"
 PANEL_PATH="${PANEL_PATH:-}"
-# --secure-entry:打开 = path 用更长 slug(32 字符)+ 显式 echo 警告"务必记录"。
-# --secure-entry=mySlug:用指定 slug,跳过随机化(自定义安全入口)。
+# --secure-entry: enable = path uses longer slug (32 characters) + explicit warning "must record".
+# --secure-entry=mySlug: enable + use specified slug, skip randomization (custom secure entry).
 SECURE_ENTRY="${SECURE_ENTRY:-}"
 SECURE_ENTRY_PATH="${SECURE_ENTRY_PATH:-}"
-# --fixed:用老默认值(3095 / /app/),给"我习惯老地址"的运维一个回退。
-# 等同 PANEL_PORT=3095 PANEL_PATH=/app/ 的语法糖。
+# --fixed: use old defaults (3095 / /app/), fallback for "ops who like the old address".
+# Syntactic sugar equivalent to PANEL_PORT=3095 PANEL_PATH=/app/
 USE_FIXED_DEFAULT="${USE_FIXED_DEFAULT:-}"
 
-# 安装信息回调 — 给主控/云厂商用的"装完把凭据 POST 到 webhook"机制。
-# 安全设计:
-#   - URL 走 CLI / ENV 都行(URL 不算秘密)
-#   - REPORT_KEY 强制 ENV(走 CLI 会进 /proc/<pid>/cmdline,泄露给 ps)
-#   - HMAC-SHA256(body, REPORT_KEY) → X-NexCore-Signature 头
-#   - 默认 HTTPS,--report-allow-http 才放明文(测试用)
-#   - 单次 POST + 10s 超时,失败 warn 不 die — 凭据已经在终端 / journal 里
-# 用法:
+# Installation info callback — "POST credentials to webhook" mechanism for master control/cloud providers.
+# Security design:
+#   - URL can be passed via CLI / ENV (URL is not a secret)
+#   - REPORT_KEY must use ENV only (CLI would expose it in /proc/<pid>/cmdline, leaked by ps)
+#   - HMAC-SHA256(body, REPORT_KEY) → X-NexCore-Signature header
+#   - Defaults to HTTPS, --report-allow-http only allows plaintext (for testing)
+#   - Single POST + 10s timeout, failure warns not dies — credentials already in terminal / journal
+# Usage:
 #   REPORT_KEY=secret bash <(curl ... install.sh) --report-url=https://x/cb
 #   REPORT_URL=https://... REPORT_KEY=secret bash <(curl ... install.sh)
 REPORT_URL_RAW="${REPORT_URL:-}"
@@ -75,53 +75,53 @@ REPORT_ALLOW_HTTP="${REPORT_ALLOW_HTTP:-}"
 REPORT_KEY_VIA_CLI=0
 
 show_help() {
-    # 用 printf -- "%b" 让 ANSI escape 真正生效;heredoc 在 cat 下是字面字符。
+    # Use printf -- "%b" to make ANSI escape work; heredoc under cat is literal characters.
     printf -- "%b\n" \
-"${green}nexcore-s-ui · 一键安装${plain}
+"${green}nexcore-s-ui · one-click install${plain}
 
-${cyan}用法:${plain}
+${cyan}Usage:${plain}
   bash <(curl -Ls https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/install.sh) [VERSION] [OPTIONS]
 
-${cyan}VERSION${plain} (可选): vX.Y.Z 指定版本,缺省用最新 release。
+${cyan}VERSION${plain} (optional): vX.Y.Z to specify version, default uses latest release.
 
 ${cyan}OPTIONS:${plain}
-  --port=N             指定面板端口(缺省随机 10000-60000 内未占端口)
-  --path=/xxx/         指定面板路径(缺省随机 16 字符 slug)
-  --secure-entry       启用安全入口(随机 path 升到 32 字符,更难暴力扫)
-  --secure-entry=xxx   启用安全入口 + 指定 slug
-  --fixed              用老默认值(端口 3095 / 路径 /app/),回退兼容
-  --force, -f          强制重装(会覆盖 ${INSTALL_DIR},保留 db/)
-  --help, -h           显示本帮助
+  --port=N             Specify panel port (default: random unused port 10000-60000)
+  --path=/xxx/         Specify panel path (default: random 16-character slug)
+  --secure-entry       Enable secure entry (random path upgraded to 32 characters, harder to brute-force scan)
+  --secure-entry=xxx   Enable secure entry + specify slug
+  --fixed              Use old defaults (port 3095 / path /app/), backward compatibility fallback
+  --force, -f          Force reinstall (overwrites ${INSTALL_DIR}, preserves db/)
+  --help, -h           Show this help
 
-${cyan}回调(主控自动装节点):${plain}
-  --report-url=URL     装完 HMAC 签名 POST 凭据到此 URL(主控接收 webhook)
-  --report-allow-http  允许明文 http://(默认必须 https,测试用)
-  REPORT_KEY=secret    HMAC 签名 KEY(必填,只能 ENV 传入,CLI 会泄露)
+${cyan}Callback (master control auto-deploy nodes):${plain}
+  --report-url=URL     POST signed credentials to this URL after install (master receives webhook)
+  --report-allow-http  Allow plaintext http:// (default requires https, for testing only)
+  REPORT_KEY=secret    HMAC signature KEY (required, ENV only, CLI would leak it)
 
-${cyan}ENV(等价 CLI):${plain}
-  PANEL_PORT=N         同 --port=N
-  PANEL_PATH=/xxx/     同 --path=/xxx/
-  SECURE_ENTRY=1       同 --secure-entry
-  SECURE_ENTRY_PATH=x  同 --secure-entry=x
-  USE_FIXED_DEFAULT=1  同 --fixed
-  REPORT_URL=URL       同 --report-url=URL
-  REPORT_ALLOW_HTTP=1  同 --report-allow-http
+${cyan}ENV (equivalent to CLI):${plain}
+  PANEL_PORT=N         Same as --port=N
+  PANEL_PATH=/xxx/     Same as --path=/xxx/
+  SECURE_ENTRY=1       Same as --secure-entry
+  SECURE_ENTRY_PATH=x  Same as --secure-entry=x
+  USE_FIXED_DEFAULT=1  Same as --fixed
+  REPORT_URL=URL       Same as --report-url=URL
+  REPORT_ALLOW_HTTP=1  Same as --report-allow-http
   GH_OWNER GH_REPO INSTALL_DIR PKG_PREFIX CMD_NAME SERVICE_NAME
 
-${cyan}例子:${plain}
-  # 全部随机(端口 + path,首装最安全)
+${cyan}Examples:${plain}
+  # Full random (port + path, safest for first install)
   bash <(curl -Ls .../install.sh)
 
-  # 指定端口,path 随机
+  # Specify port, random path
   bash <(curl -Ls .../install.sh) --port=33095
 
-  # 长 32 字符安全入口(给公网生产环境)
+  # Long 32-character secure entry (for public production environment)
   bash <(curl -Ls .../install.sh) --secure-entry
 
-  # 老默认 3095 + /app/(我熟悉这个就用这个)
+  # Old defaults 3095 + /app/ (I'm familiar with this so I use it)
   bash <(curl -Ls .../install.sh) --fixed
 
-  # 升级到指定版本 + 强制重装
+  # Upgrade to specific version + force reinstall
   bash <(curl -Ls .../install.sh) v1.5.2 --force"
 }
 
@@ -137,14 +137,14 @@ for arg in "$@"; do
         --report-url=*)          REPORT_URL_RAW="${arg#*=}" ;;
         --report-allow-http)     REPORT_ALLOW_HTTP=1 ;;
         --report-key=*)
-            # 标记为"通过 CLI 传入了 KEY",arg-parse 阶段 warn() 还没定义,
-            # 后面起 helpers 后再发警告。
+            # Mark as "KEY passed via CLI"; warn() not yet defined at arg-parse stage,
+            # warning issued after helpers are set up.
             REPORT_KEY_RAW="${arg#*=}"
             REPORT_KEY_VIA_CLI=1
             ;;
         v*|V*|[0-9]*)            TARGET_VERSION="$arg" ;;
-        *) printf -- "%b\n" "${red}未知参数: $arg${plain}" >&2
-           echo "用 --help 看支持的参数" >&2
+        *) printf -- "%b\n" "${red}Unknown parameter: $arg${plain}" >&2
+           echo "Use --help to see supported parameters" >&2
            exit 1 ;;
     esac
 done
@@ -159,10 +159,10 @@ die()  { err "$*"; exit 1; }
 
 # ---------- preflight ----------
 
-[[ $EUID -ne 0 ]] && die "必须以 root 身份运行此脚本"
+[[ $EUID -ne 0 ]] && die "This script must be run as root"
 
 if ! command -v systemctl >/dev/null 2>&1; then
-    die "本机没有 systemd,无法安装。仅支持带 systemd 的发行版"
+    die "This system does not have systemd, cannot install. Only distros with systemd are supported"
 fi
 
 case $(uname -m) in
@@ -173,47 +173,47 @@ case $(uname -m) in
     armv6*|armv6)                ARCH=armv6 ;;
     armv5*|armv5)                ARCH=armv5 ;;
     s390x)                       ARCH=s390x ;;
-    *) die "未支持的 CPU 架构:$(uname -m)" ;;
+    *) die "Unsupported CPU architecture: $(uname -m)" ;;
 esac
 
-# detect existing install — 装过了就让用 update.sh,除非 --force
+# detect existing install — if already installed, use update.sh unless --force
 existing_install=false
 if [[ -f "${SERVICE_FILE}" ]] || [[ -x "${INSTALL_DIR}/sui" ]]; then
     existing_install=true
 fi
 if ${existing_install} && ! ${FORCE}; then
-    err "检测到 ${CMD_NAME} 已安装(存在 ${SERVICE_FILE} 或 ${INSTALL_DIR}/sui)。"
+    err "Detected ${CMD_NAME} is already installed (${SERVICE_FILE} or ${INSTALL_DIR}/sui exists)."
     echo
-    echo -e "  ${cyan}日常升级请用:${plain}"
+    echo -e "  ${cyan}For regular upgrades, use:${plain}"
     echo -e "    bash <(curl -Ls https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/update.sh)"
-    echo -e "    或:  ${CMD_NAME} update"
+    echo -e "    or:  ${CMD_NAME} update"
     echo
-    echo -e "  ${cyan}强制重装(覆盖二进制,保留 ${INSTALL_DIR}/db/):${plain}"
+    echo -e "  ${cyan}Force reinstall (overwrite binary, preserve ${INSTALL_DIR}/db/):${plain}"
     echo -e "    bash <(curl -Ls https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/install.sh) --force"
     exit 1
 fi
 
-# DATA_DIR (db/) 父目录可写
+# DATA_DIR (db/) parent directory must be writable
 if [[ ! -w "$(dirname "${INSTALL_DIR}")" ]]; then
-    die "无法写入 $(dirname "${INSTALL_DIR}") — 检查 root 权限"
+    die "Cannot write to $(dirname "${INSTALL_DIR}") — check root permissions"
 fi
 
 free_tmp_kb=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $4}')
 if [[ -n "${free_tmp_kb}" && "${free_tmp_kb}" -lt 102400 ]]; then
-    warn "/tmp 可用空间 < 100MB($((free_tmp_kb / 1024))MB),下载/解压可能失败"
+    warn "/tmp free space < 100MB ($((free_tmp_kb / 1024))MB), download/extract may fail"
 fi
 
 mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
 if [[ "${mem_kb}" -gt 0 && "${mem_kb}" -lt 524288 ]]; then
-    warn "系统内存 < 512MB($((mem_kb / 1024))MB),sing-box + 面板 + sqlite 同时运行可能 OOM"
+    warn "System memory < 512MB ($((mem_kb / 1024))MB), sing-box + panel + sqlite running together may OOM"
 fi
 
-# 上游 s-ui / 3x-ui 共存提醒
+# Reminder about coexistence with upstream s-ui / 3x-ui
 if [[ -f /etc/systemd/system/s-ui.service ]] || [[ -x /usr/local/s-ui/sui ]]; then
-    warn "检测到 alireza0/s-ui 也在本机。两个面板路径独立,但端口请避免冲突(本脚本随机端口可避开)"
+    warn "Detected alireza0/s-ui also on this machine. Two panels have independent paths, but avoid port conflicts (this script's random port can help)"
 fi
 
-echo -e "${green}架构:${plain} ${ARCH}"
+echo -e "${green}Architecture:${plain} ${ARCH}"
 
 # ---------- deps ----------
 
@@ -245,16 +245,16 @@ done
 if ! command -v sha256sum >/dev/null 2>&1; then
     missing+=(coreutils)
 fi
-# ss 用来探测端口占用(随机端口避坑) — iproute2 包
+# ss for port detection (random port avoids conflicts) — iproute2 package
 if ! command -v ss >/dev/null 2>&1; then
     missing+=(iproute2)
 fi
 if [[ ${#missing[@]} -gt 0 ]]; then
-    step "安装缺失依赖: ${missing[*]}"
-    ensure_pkg "${missing[@]}" || warn "自动安装失败 — 可手动 \`apt install ${missing[*]}\` 或等价命令"
+    step "Installing missing dependencies: ${missing[*]}"
+    ensure_pkg "${missing[@]}" || warn "Automatic installation failed — you can manually \`apt install ${missing[*]}\` or equivalent command"
 fi
 for t in curl tar awk grep sed; do
-    command -v "$t" >/dev/null 2>&1 || die "依赖 '$t' 不可用,无法继续"
+    command -v "$t" >/dev/null 2>&1 || die "Dependency '$t' not available, cannot continue"
 done
 
 # ---------- download + verify ----------
@@ -264,22 +264,22 @@ resolve_version() {
         echo "$1"
         return
     fi
-    # 用 /releases?per_page=1 而非 /releases/latest:后者忽略所有 prerelease,
-    # 而本仓库 CI 默认会把每个 tag 发为 prerelease(直到 maintainer 手动 promote
-    # 成正式 release)。前者直接返回最新一条 — 不论 prerelease 与否。
-    # 先把 API 响应整段读完再 grep,避免 grep -m1 早退导致 curl SIGPIPE
-    # 在 set -o pipefail 下报 curl 23 ("Failure writing output to destination")。
+    # Use /releases?per_page=1 instead of /releases/latest: the latter ignores all prereleases,
+    # but this repo's CI by default marks each tag as prerelease (until maintainer manually promotes
+    # to official release). The former returns the latest entry — regardless of prerelease status.
+    # Read entire API response before grep to avoid grep -m1 early exit causing curl SIGPIPE error
+    # (curl 23 "Failure writing output to destination") under set -o pipefail.
     local raw v
     raw=$(curl -fsSL "https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases?per_page=1" 2>/dev/null || true)
     v=$(printf '%s\n' "$raw" | grep -m1 -E '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
     if [[ -z "$v" ]]; then
-        die "无法获取最新版本号(GitHub API 限流?或仓库尚无 release)"
+        die "Cannot get latest version number (GitHub API rate limit? or repo has no releases)"
     fi
     echo "$v"
 }
 
 download_release() {
-    # 调用方用 $(...) 捕获 tarball 路径,所有进度输出必须走 stderr
+    # Caller captures tarball path with $(...), all progress output must go to stderr
     local version="$1"
     local pkg="${PKG_PREFIX}-linux-${ARCH}.tar.gz"
     local url="https://github.com/${GH_OWNER}/${GH_REPO}/releases/download/${version}/${pkg}"
@@ -287,30 +287,30 @@ download_release() {
     local dest="/tmp/${PKG_PREFIX}-${version}-${ARCH}.tar.gz"
     local sum_dest="/tmp/${PKG_PREFIX}-${version}-checksums.txt"
 
-    step "下载: ${url}" >&2
+    step "Downloading: ${url}" >&2
     if ! curl -fSL --connect-timeout 10 -o "${dest}" "${url}" >&2; then
         rm -f "${dest}"
-        die "下载失败 — release ${version} 可能不存在,或 GitHub 网络不通"
+        die "Download failed — release ${version} may not exist, or GitHub network is unreachable"
     fi
 
-    # SHA256 best-effort:有 checksums.txt 就强校验,没有就 warn 后继续。
+    # SHA256 best-effort: strict check if checksums.txt exists, warn and continue if not.
     if curl -fsSL --connect-timeout 10 -o "${sum_dest}" "${sum_url}" 2>/dev/null && command -v sha256sum >/dev/null 2>&1; then
-        step "校验 SHA256…" >&2
+        step "Verifying SHA256…" >&2
         local expected actual
         expected=$(awk -v want="${pkg}" '$2 == want || $2 == "*"want {print $1; exit}' "${sum_dest}")
         if [[ -z "${expected}" ]]; then
-            warn "checksums.txt 中没有 ${pkg} 的条目,跳过校验"
+            warn "No entry for ${pkg} in checksums.txt, skipping verification"
         else
             actual=$(sha256sum "${dest}" | awk '{print $1}')
             if [[ "${expected}" != "${actual}" ]]; then
                 rm -f "${dest}" "${sum_dest}"
-                die "SHA256 不匹配!  expected=${expected}  actual=${actual}"
+                die "SHA256 mismatch!  expected=${expected}  actual=${actual}"
             fi
             ok "  SHA256 OK: ${actual}" >&2
         fi
         rm -f "${sum_dest}"
     else
-        warn "release 未提供 checksums.txt,跳过 SHA256 校验" >&2
+        warn "Release does not provide checksums.txt, skipping SHA256 verification" >&2
     fi
 
     echo "${dest}"
@@ -319,10 +319,10 @@ download_release() {
 # ---------- install ----------
 
 handle_legacy_singbox() {
-    # 老安装可能还残留 sing-box.service(上游 v1.x 旧拓扑),停掉并清掉
-    # 二进制残骸 — 与原 install.sh 的 prepare_services 同语义
+    # Old install may have leftover sing-box.service (upstream v1.x old topology), stop and clean up
+    # binary remnants — same semantics as original install.sh's prepare_services
     if [[ -f /etc/systemd/system/sing-box.service ]]; then
-        step "清理老 sing-box.service…"
+        step "Cleaning up old sing-box.service…"
         systemctl stop sing-box 2>/dev/null || true
         systemctl disable sing-box 2>/dev/null || true
         rm -f /etc/systemd/system/sing-box.service
@@ -335,25 +335,25 @@ install_panel() {
     local archive="$2"
 
     if ${existing_install}; then
-        step "停止旧服务"
+        step "Stopping old service"
         systemctl stop "${SERVICE_NAME}" 2>/dev/null || true
     fi
 
     handle_legacy_singbox
 
-    # 解压到临时目录后再 cp,这样 db/ 不会被 release 包覆盖
+    # Extract to temp directory first, then cp — this way db/ won't be overwritten by release package
     local extract_dir="/tmp/${CMD_NAME}-extract"
     rm -rf "${extract_dir}"
     mkdir -p "${extract_dir}"
     tar -xzf "${archive}" -C "${extract_dir}/"
     if [[ ! -d "${extract_dir}/${PKG_PREFIX}" ]]; then
         rm -rf "${extract_dir}"
-        die "压缩包结构异常(缺少 ${PKG_PREFIX}/ 目录)"
+        die "Archive structure is abnormal (missing ${PKG_PREFIX}/ directory)"
     fi
 
     mkdir -p "${INSTALL_DIR}"
 
-    # 替换二进制 + 脚本 + service unit;永远不动 ${INSTALL_DIR}/db/
+    # Replace binary + scripts + service unit; never touch ${INSTALL_DIR}/db/
     install -m 0755 "${extract_dir}/${PKG_PREFIX}/sui" "${INSTALL_DIR}/sui"
     if [[ -f "${extract_dir}/${PKG_PREFIX}/${CMD_NAME}.sh" ]]; then
         install -m 0755 "${extract_dir}/${PKG_PREFIX}/${CMD_NAME}.sh" "${INSTALL_DIR}/${CMD_NAME}.sh"
@@ -364,19 +364,19 @@ install_panel() {
         cp -a "${extract_dir}/${PKG_PREFIX}/bin" "${INSTALL_DIR}/bin"
         chmod +x "${INSTALL_DIR}/bin/"* 2>/dev/null || true
     fi
-    # GitHub Actions runner 默认 uid 1001;若上游打包未 chown,这里强制纠回 root
+    # GitHub Actions runner defaults to uid 1001; if upstream packaging didn't chown, force fix here to root
     chown -R root:root "${INSTALL_DIR}" 2>/dev/null || true
     mkdir -p "${INSTALL_DIR}/db"
     chmod 700 "${INSTALL_DIR}/db"
 
-    # service file:tarball 里有就装上(常见命名 *.service)
+    # service file: install if in tarball (common name *.service)
     local svc_src
     svc_src=$(find "${extract_dir}/${PKG_PREFIX}" -maxdepth 1 -name "*.service" | head -n1)
     if [[ -n "${svc_src}" ]]; then
         install -m 0644 "${svc_src}" "${SERVICE_FILE}"
     elif [[ ! -f "${SERVICE_FILE}" ]]; then
-        # tarball 没有 service 文件且本机也没有 — 现造一个含加固选项的版本
-        # (AUDIT.md H6,详细说明见仓库 nexcore-s-ui.service)
+        # No service file in tarball and no existing one — create one with hardening options
+        # (AUDIT.md H6, detailed explanation in repo nexcore-s-ui.service)
         cat > "${SERVICE_FILE}" <<EOF
 [Unit]
 Description=${CMD_NAME} Service
@@ -413,8 +413,8 @@ EOF
 
 # ---------- post-install: migrate, seed admin, setting, start ----------
 
-# 24 字符 base64 alpha-num,去掉特殊符避免 URL escape / shell 引用陷阱。
-# /dev/urandom 比 $RANDOM 强(后者 16 位熵不够撑长 slug)。
+# 24-character base64 alphanumeric, remove special characters to avoid URL escape / shell quoting pitfalls.
+# /dev/urandom is stronger than $RANDOM (latter is 16-bit entropy, not enough for long slug).
 random_slug() {
     local len="${1:-16}"
     head -c 64 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c "$len"
@@ -424,20 +424,20 @@ random_credential() {
     head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 12
 }
 
-# random_free_port 在 10000-60000 找一个未被监听的端口。50 次重试上限
-# (理论冲突率近 0,但万一 ephemeral port pool 大半被占,留个保险出口)。
-# port-in-use 探测优先 ss,fallback /proc/net/{tcp,tcp6}(纯 bash 兜底)。
+# random_free_port finds an unused port between 10000-60000. Max 50 retries
+# (theoretically conflict rate near 0, but if ephemeral port pool mostly occupied, keeps escape hatch).
+# port-in-use detection prefers ss, fallback to /proc/net/{tcp,tcp6} (pure bash backup).
 random_free_port() {
     local p tries
     for tries in $(seq 1 50); do
-        # $RANDOM 是 0-32767(15-bit),拼一次组合给 30-bit 撑足 10000-60000 范围
+        # $RANDOM is 0-32767 (15-bit), combine once to get 30-bit sufficient for 10000-60000 range
         p=$(( ( (RANDOM << 15) | RANDOM ) % 50000 + 10000 ))
         if command -v ss >/dev/null 2>&1; then
             if ! ss -tlnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${p}\$"; then
                 echo "$p"; return
             fi
         else
-            # 纯 bash fallback:读 /proc/net/tcp{,6} 第二列 hex 端口
+            # Pure bash fallback: read /proc/net/tcp{,6} second column hex port
             local hex_port
             hex_port=$(printf '%04X' "$p")
             if ! grep -qE "[: ]${hex_port} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
@@ -445,13 +445,13 @@ random_free_port() {
             fi
         fi
     done
-    # 50 次都没找到自由端口 — 异常环境,直接退回固定 3095 让 sui 自己报冲突
-    warn "50 次随机找不到自由端口,回退到 3095"
+    # 50 retries all failed — abnormal environment, fallback to fixed 3095 and let sui report conflict
+    warn "50 random attempts found no free port, falling back to 3095"
     echo "3095"
 }
 
-# apply_initial_settings 决定首装的 port/path 最终值,写入 DB。
-# 必须在 systemctl start 之前(否则 sui 进程跟我们抢 sqlite lock 拿不到写权)。
+# apply_initial_settings determines final port/path values for first install, writes to DB.
+# Must be called before systemctl start (otherwise sui process and we compete for sqlite lock).
 INITIAL_PORT=""
 INITIAL_PATH=""
 apply_initial_settings() {
@@ -459,53 +459,53 @@ apply_initial_settings() {
     local path="${PANEL_PATH}"
 
     if [[ "${USE_FIXED_DEFAULT}" = "1" ]]; then
-        # --fixed 给"我习惯老地址"的运维一个回退,跳过任何随机化
+        # --fixed gives "ops who like old address" a fallback, skips all randomization
         port="${port:-3095}"
         path="${path:-/app/}"
     else
-        # 端口:CLI/ENV > 随机
+        # port: CLI/ENV > random
         if [[ -z "${port}" ]]; then
             port="$(random_free_port)"
-            step "随机分配面板端口: ${cyan}${port}${plain}"
+            step "Randomly assigned panel port: ${cyan}${port}${plain}"
         fi
-        # path:CLI/ENV > secure-entry 自定义 > secure-entry 随机长 > 默认随机短
+        # path: CLI/ENV > secure-entry custom > secure-entry random long > default random short
         if [[ -z "${path}" ]]; then
             local slug
             if [[ "${SECURE_ENTRY}" = "1" && -n "${SECURE_ENTRY_PATH}" ]]; then
                 slug="${SECURE_ENTRY_PATH}"
             elif [[ "${SECURE_ENTRY}" = "1" ]]; then
                 slug="$(random_slug 32)"
-                step "启用安全入口(${cyan}--secure-entry${plain},32 字符 slug)"
+                step "Secure entry enabled (${cyan}--secure-entry${plain}, 32-character slug)"
             else
                 slug="$(random_slug 16)"
-                step "随机分配面板入口(16 字符 slug)"
+                step "Randomly assigned panel entry (16-character slug)"
             fi
-            # 清头尾 / 再补一遍,确保拼好 /xxx/
+            # Clear leading/trailing /, then add back, ensure /xxx/ format
             slug="${slug##/}"
             slug="${slug%%/}"
             path="/${slug}/"
         else
-            # 用户传了 path,确保前后都带 /(sui setting 要求严格)
+            # User provided path, ensure leading and trailing / (sui setting requires strict format)
             [[ "${path}" != /* ]] && path="/${path}"
             [[ "${path}" != */ ]] && path="${path}/"
         fi
     fi
 
-    # 写入 DB(panel 没启动,不会卡 lock)。failure 不 die — 用户能后续手改。
+    # Write to DB (panel not started, won't block on lock). Failure doesn't die — user can adjust later.
     if ! "${INSTALL_DIR}/sui" setting -port "${port}" -path "${path}" >/dev/null 2>&1; then
-        warn "写入 port/path 到 settings 失败 — 装完手动: ${cyan}${CMD_NAME}${plain} 进菜单调整"
+        warn "Failed to write port/path to settings — after install, manual adjustment via: ${cyan}${CMD_NAME}${plain} menu"
     fi
     INITIAL_PORT="${port}"
     INITIAL_PATH="${path}"
 }
 
 setup_first_run() {
-    # migrate 是幂等的,跨"首装/升级"都跑一次
-    step "数据库迁移…"
-    "${INSTALL_DIR}/sui" migrate || warn "migrate 报错(可能是首装空 db,可忽略)"
+    # migrate is idempotent, runs on both first install/upgrade
+    step "Database migration…"
+    "${INSTALL_DIR}/sui" migrate || warn "migrate reported error (may be normal for fresh empty db, can ignore)"
 
     if [[ -f "${DB_PATH}" ]] && "${INSTALL_DIR}/sui" admin -show 2>/dev/null | grep -q '^[[:space:]]*Username:[[:space:]]*[^[:space:]]'; then
-        # 已有 admin → 升级语义,不动凭据
+        # Admin exists → upgrade semantics, don't touch credentials
         FRESH_USER=""
         FRESH_PASS=""
         return
@@ -513,13 +513,13 @@ setup_first_run() {
 
     FRESH_USER="admin_$(random_credential | tr 'A-Z' 'a-z' | head -c 6)"
     FRESH_PASS="$(random_credential)"
-    step "创建初始管理员凭据(随机生成)"
-    # ⚠️ 不能 redirect stderr — 失败时必须能看到具体错(否则用户卡死,
-    # v1.7.12 后 bcrypt 计算 + DB AutoMigrate 慢机器可能撞 timeout)。
-    # stdout 拿掉是因为成功时不需要在屏幕显示中间状态(密码后面统一展示)。
+    step "Creating initial admin credentials (randomly generated)"
+    # ⚠️ Cannot redirect stderr — failure must show detailed error (otherwise user stuck,
+    # v1.7.12+ bcrypt calculation + DB AutoMigrate on slow machines may hit timeout).
+    # stdout removed because success doesn't need intermediate status (password shown together later).
     if ! "${INSTALL_DIR}/sui" admin -username "${FRESH_USER}" -password "${FRESH_PASS}" >/dev/null; then
-        warn "写入 admin 凭据失败(具体错见上方 stderr)"
-        warn "可手动重置:${cyan}${INSTALL_DIR}/sui admin -reset${plain}(会输出新明文密码)"
+        warn "Failed to write admin credentials (see stderr above for details)"
+        warn "Can manually reset: ${cyan}${INSTALL_DIR}/sui admin -reset${plain} (outputs new plaintext password)"
         FRESH_USER=""
         FRESH_PASS=""
     fi
@@ -539,43 +539,43 @@ wait_for_active() {
 show_credentials() {
     echo
     echo -e "${green}═════════════════════════════════════════════${plain}"
-    echo -e "${green}  ${CMD_NAME} 已部署${plain}"
+    echo -e "${green}  ${CMD_NAME} deployed${plain}"
     echo -e "${green}═════════════════════════════════════════════${plain}"
 
     "${INSTALL_DIR}/sui" setting -show 2>/dev/null || \
-        warn "setting -show 失败 — 试试: ${cyan}journalctl -u ${SERVICE_NAME} -n 80${plain}"
+        warn "setting -show failed — try: ${cyan}journalctl -u ${SERVICE_NAME} -n 80${plain}"
 
     echo
-    echo -e "${green}访问地址:${plain}"
-    "${INSTALL_DIR}/sui" uri 2>/dev/null || warn "无法获取 URI — 检查服务状态"
+    echo -e "${green}Access address:${plain}"
+    "${INSTALL_DIR}/sui" uri 2>/dev/null || warn "Failed to get URI — check service status"
 
     if [[ -n "${FRESH_USER}" && -n "${FRESH_PASS}" ]]; then
         echo
-        echo -e "${yellow}首装明文凭据 (★ 立即记录,后续只能 ${CMD_NAME} 菜单重置):${plain}"
-        echo -e "  用户名: ${green}${FRESH_USER}${plain}"
-        echo -e "  密 码:  ${green}${FRESH_PASS}${plain}"
+        echo -e "${yellow}First-install plaintext credentials (★ record immediately, later only reset via ${CMD_NAME} menu):${plain}"
+        echo -e "  Username: ${green}${FRESH_USER}${plain}"
+        echo -e "  Password: ${green}${FRESH_PASS}${plain}"
     else
         echo
-        echo -e "${yellow}保留已有管理员凭据${plain}(升级/重装语义,未生成新密码)"
-        echo -e "  查看当前账号: ${cyan}${INSTALL_DIR}/sui admin -show${plain}"
+        echo -e "${yellow}Existing admin credentials preserved${plain} (upgrade/reinstall semantics, no new password generated)"
+        echo -e "  View current account: ${cyan}${INSTALL_DIR}/sui admin -show${plain}"
     fi
 
     if [[ -n "${INITIAL_PORT}" || -n "${INITIAL_PATH}" ]]; then
         echo
-        echo -e "${yellow}首装面板配置 (★ 端口 / 路径都已随机化,务必记录):${plain}"
-        [[ -n "${INITIAL_PORT}" ]] && echo -e "  端口:   ${green}${INITIAL_PORT}${plain}"
-        [[ -n "${INITIAL_PATH}" ]] && echo -e "  入口:   ${green}${INITIAL_PATH}${plain}"
+        echo -e "${yellow}First-install panel config (★ port / path randomly assigned, must record):${plain}"
+        [[ -n "${INITIAL_PORT}" ]] && echo -e "  Port:   ${green}${INITIAL_PORT}${plain}"
+        [[ -n "${INITIAL_PATH}" ]] && echo -e "  Entry:  ${green}${INITIAL_PATH}${plain}"
         if [[ "${SECURE_ENTRY}" = "1" ]]; then
-            echo -e "  ${cyan}已启用安全入口(--secure-entry):路径丢了就只能 ${CMD_NAME} setting -show 后台查${plain}"
+            echo -e "  ${cyan}Secure entry enabled (--secure-entry): if path lost, only check backend via ${CMD_NAME} setting -show${plain}"
         fi
     fi
 
     echo
-    echo -e "${green}管理命令:${plain}"
-    echo "  ${CMD_NAME}                       交互菜单"
-    echo "  systemctl status ${SERVICE_NAME}  服务状态"
-    echo "  journalctl -u ${SERVICE_NAME} -f  实时日志"
-    echo "  ${CMD_NAME} setting -show         查询当前 端口 / 路径 / 域名 / SSL"
+    echo -e "${green}Management commands:${plain}"
+    echo "  ${CMD_NAME}                       Interactive menu"
+    echo "  systemctl status ${SERVICE_NAME}  Service status"
+    echo "  journalctl -u ${SERVICE_NAME} -f  Live logs"
+    echo "  ${CMD_NAME} setting -show         Query current port / path / domain / SSL"
     echo
 }
 
@@ -583,76 +583,76 @@ show_credentials() {
 
 echo -e "${green}nexcore-s-ui · install${plain}"
 VERSION="$(resolve_version "${TARGET_VERSION}")"
-echo -e "${green}版本:${plain} ${VERSION}"
+echo -e "${green}Version:${plain} ${VERSION}"
 
 ARCHIVE="$(download_release "${VERSION}")"
 install_panel "${VERSION}" "${ARCHIVE}"
 
-# admin / migrate / setting 都要在 systemctl start 之前 — sui CLI 跟 panel
-# 进程共用同一个 sqlite,start 之后再调 admin / setting 会卡 db lock
+# admin / migrate / setting all must be called before systemctl start — sui CLI and panel
+# process share same sqlite, calling admin / setting after start will block on db lock
 setup_first_run
 apply_initial_settings
 
-# 主控自动装节点场景需要在 panel 起来时 token 就已在 DB 里 — apiv1
-# 在 init 时一次性把 tokens 表载入内存 cache,run-time 只信缓存。
-# 所以 token 必须在 systemctl restart 之前生成。这里没 REPORT_URL 时跳过。
+# Master control auto-deploy needs token in DB when panel starts — apiv1
+# loads tokens table once during init into memory cache, runtime only trusts cache.
+# So token must be generated before systemctl restart. Skip if no REPORT_URL.
 INSTALLER_TOKEN=""
 if [[ -n "${REPORT_URL_RAW}" && -n "${REPORT_KEY_RAW}" ]]; then
-    step "为主控生成 admin scope API token…"
+    step "Generating admin scope API token for master control…"
     INSTALLER_TOKEN="$("${INSTALL_DIR}/sui" token -add -desc "installer-bootstrap" 2>/dev/null | tail -1)"
     if [[ -z "${INSTALLER_TOKEN}" ]]; then
-        warn "API token 生成失败 — webhook 回调里 api.token 字段会是空"
+        warn "API token generation failed — api.token field in webhook callback will be empty"
     fi
 fi
 
-step "启动服务"
+step "Starting service"
 systemctl restart "${SERVICE_NAME}"
 
-step "等待 systemd 服务激活(最长 30s)…"
+step "Waiting for systemd service to activate (max 30s)…"
 if ! wait_for_active 30; then
-    err "服务未在 30s 内进入 active 状态。最近日志:"
+    err "Service did not enter active state within 30s. Recent logs:"
     journalctl -u "${SERVICE_NAME}" -n 60 --no-pager || true
-    die "首次启动失败 — 修复后再 \`systemctl restart ${SERVICE_NAME}\` 或重跑本脚本"
+    die "First startup failed — after fixing, run \`systemctl restart ${SERVICE_NAME}\` or rerun this script"
 fi
-ok "服务已激活"
+ok "Service activated"
 
 show_credentials
 
-# REPORT_KEY 走 CLI 是不安全的(进 /proc/<pid>/cmdline → ps 可见),
-# arg-parse 阶段还没 warn() 可调,这里补告警。fallback 仍接受,只是提醒
-# 操作员"下次别这么干"。
+# REPORT_KEY passed via CLI is unsafe (goes in /proc/<pid>/cmdline → ps can see),
+# arg-parse stage doesn't have warn() yet, warning issued here.
+# Still accepts fallback, just reminds operator "don't do this next time".
 if [[ "${REPORT_KEY_VIA_CLI}" = "1" ]]; then
-    warn "--report-key= 通过命令行传入会写进 /proc/<pid>/cmdline,${red}本次任务的 KEY 已经暴露给同机其他用户${plain}"
-    warn "下次请用 ${cyan}REPORT_KEY=xxx bash <(curl ...)${plain} ENV 形式传入"
+    warn "--report-key= passed via command line gets written to /proc/<pid>/cmdline, ${red}KEY from this task already exposed to other users on this machine${plain}"
+    warn "Next time, use ${cyan}REPORT_KEY=xxx bash <(curl ...)${plain} ENV form instead"
 fi
 
-# 主控自动装节点 — 把刚装好的 panel URL / 端口 / 密码 / API token 一次性
-# HMAC 签名 POST 到 webhook。失败 warn 不 die,凭据仍在终端 + journal,
-# operator 可以手补。详细安全模型见 cmd/report.go 顶部注释。
+# Master control auto-deploy — POST newly installed panel URL / port / password / API token
+# to webhook with HMAC signature. Failure warns not dies, credentials still in terminal + journal,
+# operator can add manually. See cmd/report.go top comment for detailed security model.
 if [[ -n "${REPORT_URL_RAW}" ]]; then
     if [[ -z "${REPORT_KEY_RAW}" ]]; then
-        warn "提供了 ${cyan}--report-url${plain} 但没 ${cyan}REPORT_KEY${plain} — 拒绝裸 POST 明文凭据(无 HMAC 签名)"
-        warn "正确用法:${cyan}REPORT_KEY=secret bash <(curl ... install.sh) --report-url=https://...${plain}"
+        warn "Provided ${cyan}--report-url${plain} but no ${cyan}REPORT_KEY${plain} — refusing to POST plaintext credentials without HMAC signature"
+        warn "Correct usage: ${cyan}REPORT_KEY=secret bash <(curl ... install.sh) --report-url=https://...${plain}"
     else
         echo
-        step "推送安装信息到回调地址(HMAC-SHA256 签名)…"
+        step "Pushing install info to callback address (HMAC-SHA256 signed)…"
 
         _allow_http_flag=""
         [[ -n "${REPORT_ALLOW_HTTP}" ]] && _allow_http_flag="-allow-http"
 
-        # 调 binary 子命令做实际 POST — 让 Go 算 HMAC、构造 payload 一气呵成,
-        #   比 bash + openssl 拼接稳。FRESH_PASS / token 经 ENV 传给子进程,
-        #   `KEY=val cmd` 语法只对那一条命令生效,不污染 shell 环境。
-        # token 已在 systemctl restart 前预先生成(见上方),保证主控收到时
-        #   panel 的内存 cache 里已经有这个 token,可直接用。
+        # Call binary subcommand for actual POST — let Go calculate HMAC, build payload in one go,
+        #   more reliable than bash + openssl concatenation. FRESH_PASS / token passed via ENV,
+        #   `KEY=val cmd` syntax only affects that one command, doesn't pollute shell environment.
+        # token pre-generated before systemctl restart (see above), ensures panel's memory cache
+        #   has this token when master receives it, can use immediately.
         if REPORT_KEY="${REPORT_KEY_RAW}" \
            NEXCORE_REPORT_PASSWORD="${FRESH_PASS}" \
            NEXCORE_REPORT_API_TOKEN="${INSTALLER_TOKEN}" \
            "${INSTALL_DIR}/sui" report -url "${REPORT_URL_RAW}" ${_allow_http_flag}; then
-            ok "回调地址已收到凭据"
+            ok "Credentials received by callback address"
         else
-            warn "回调推送失败 — 安装本体已成功,凭据仍在终端 / journal:${cyan}journalctl -u ${SERVICE_NAME} -n 80${plain}"
-            warn "或本机查询:${cyan}${INSTALL_DIR}/sui admin -show${plain}"
+            warn "Callback POST failed — install itself succeeded, credentials still in terminal / journal: ${cyan}journalctl -u ${SERVICE_NAME} -n 80${plain}"
+            warn "Or query locally: ${cyan}${INSTALL_DIR}/sui admin -show${plain}"
         fi
         unset _allow_http_flag
     fi
